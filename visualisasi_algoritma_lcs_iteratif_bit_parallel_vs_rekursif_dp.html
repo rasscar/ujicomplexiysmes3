@@ -1,0 +1,1906 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visualisasi Interaktif LCS: Bit-Parallel Word Vector vs Rekursif DP</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom scrollbar untuk tabel bit dan matriks */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+    .bit-box {
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .bit-box:hover {
+      transform: translateY(-1px) scale(1.06);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col font-sans transition-colors duration-200">
+
+  <!-- HEADER UTAMA -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center text-white font-mono font-bold text-lg shadow-md">
+          01
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">
+            Visualisasi Perhitungan LCS &amp; Tingkat Mutasi Sekuens
+          </h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Perbandingan <span class="font-mono text-emerald-600 dark:text-emerald-400">iteratif.go</span> (Bit-Parallel Word Block) vs <span class="font-mono text-amber-600 dark:text-amber-400">rekursif.go</span> (Hash Map Memoization)
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- Toggle Dark/Light Mode -->
+        <button id="themeToggle" type="button" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 transition">
+          <span id="themeIcon">☀️</span>
+          <span id="themeLabel" class="hidden sm:inline">Mode Terang</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PANEL KONTROL INPUT & STEPPER -->
+  <section class="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5">
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        <!-- Input Sekuens A -->
+        <div class="lg:col-span-3">
+          <label for="seqA" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+            Sekuens A (Pattern / Sumbu Bit)
+          </label>
+          <input id="seqA" type="text" maxlength="24" value="ATCGATCGATCG"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-sm font-semibold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            placeholder="Contoh: ATCGATCG" />
+        </div>
+
+        <!-- Input Sekuens B -->
+        <div class="lg:col-span-3">
+          <label for="seqB" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+            Sekuens B (Teks / Iterasi Luar)
+          </label>
+          <input id="seqB" type="text" maxlength="24" value="ACGTATCGTA"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-sm font-semibold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            placeholder="Contoh: ACGTAG" />
+        </div>
+
+        <!-- Ukuran Blok Word -->
+        <div class="lg:col-span-3">
+          <label for="wordSize" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+            Ukuran Blok Word (Bit-Parallel)
+          </label>
+          <select id="wordSize"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <option value="4">4-Bit / Blok (Demo Multi-Blok Ekstrem)</option>
+            <option value="8" selected>8-Bit / Blok (Mode Edukasi Multi-Word)</option>
+            <option value="16">16-Bit / Blok (Simulasi Word Menengah)</option>
+            <option value="64">64-Bit / Blok (Standar uint64 di Go)</option>
+          </select>
+        </div>
+
+        <!-- Preset Cepat -->
+        <div class="lg:col-span-3 flex flex-wrap gap-1.5">
+          <button type="button" data-preset="short" class="preset-btn flex-1 px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/15 hover:border-emerald-500/40 transition">
+            DNA Pendek
+          </button>
+          <button type="button" data-preset="multiblock" class="preset-btn flex-1 px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/15 hover:border-emerald-500/40 transition">
+            Multi-Blok
+          </button>
+          <button type="button" data-preset="random" class="preset-btn flex-1 px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/15 hover:border-emerald-500/40 transition">
+            Acak
+          </button>
+        </div>
+      </div>
+
+      <!-- Bar Kontrol Step-by-Step & Metrik Ringkas -->
+      <div class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+        <!-- Tombol Stepper -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnReset" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition">
+            ⏮ Reset
+          </button>
+          <button id="btnPrev" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition">
+            ◀ Prev
+          </button>
+          <button id="btnPlay" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition">
+            ▶ Play Otomatis
+          </button>
+          <button id="btnNext" type="button" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition">
+            Next ▶
+          </button>
+          <div class="flex items-center gap-2 ml-1">
+            <label for="speedRange" class="text-xs text-slate-500 dark:text-slate-400">Kecepatan:</label>
+            <input id="speedRange" type="range" min="150" max="1500" step="50" value="750" class="w-20 accent-emerald-500 cursor-pointer" />
+          </div>
+        </div>
+
+        <!-- Metrik Hasil Perhitungan Utama -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+          <div class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700">
+            <span class="text-slate-500 dark:text-slate-400">Langkah:</span>
+            <span id="stepIndicator" class="font-mono font-bold text-slate-900 dark:text-white ml-1">0 / 0</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+            <span class="text-emerald-700 dark:text-emerald-300">Panjang LCS:</span>
+            <span id="metricLcs" class="font-mono font-bold text-emerald-700 dark:text-emerald-400 ml-1">0</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30">
+            <span class="text-cyan-700 dark:text-cyan-300">Tingkat Mutasi:</span>
+            <span id="metricMutation" class="font-mono font-bold text-cyan-700 dark:text-cyan-400 ml-1">1.000000</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NAVIGASI TAB MODE -->
+  <nav class="max-w-7xl w-full mx-auto px-4 sm:px-6 mt-5">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <button type="button" data-tab="iterative" class="tab-btn active px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-sm">
+        <span>⚡</span>
+        <span>1. Iteratif Bit-Parallel</span>
+      </button>
+      <button type="button" data-tab="recursive" class="tab-btn px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+        <span>🌳</span>
+        <span>2. Rekursif DP &amp; Map</span>
+      </button>
+      <button type="button" data-tab="batch" class="tab-btn px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+        <span>📊</span>
+        <span>3. Simulasi Batch (n)</span>
+      </button>
+      <button type="button" data-tab="guide" class="tab-btn px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+        <span>📘</span>
+        <span>4. Panduan &amp; Penjelasan</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- KONTEN UTAMA -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1">
+
+    <!-- =====================================================================
+         MODE 1: VISUALISASI ITERATIF BIT-PARALLEL (ANALOGI SAKLAR LAMPU & JEMBATAN DP)
+         ===================================================================== -->
+    <div id="tab-iterative" class="tab-panel space-y-5">
+      <!-- Info Auto-Swap Sekuens Terpendek -->
+      <div id="swapNoticeBanner" class="hidden rounded-2xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-xs flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2 py-0.5 rounded bg-cyan-600 text-white font-mono font-bold">AUTO-SWAP</span>
+          <span id="swapNoticeText" class="text-slate-700 dark:text-slate-200">
+            Sekuens B lebih pendek dari Sekuens A, sehingga dijadikan deretan saklar lampu.
+          </span>
+        </div>
+        <button type="button" onclick="switchToTab('guide')" class="shrink-0 underline font-semibold text-cyan-600 dark:text-cyan-400 hover:opacity-80">
+          Penjelasan
+        </button>
+      </div>
+
+      <!-- KARTU ANALOGI SEDERHANA: APA ITU BIT-PARALLEL? -->
+      <div class="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/10 via-cyan-500/5 to-transparent p-4 sm:p-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <span class="inline-block px-2.5 py-0.5 rounded-md bg-emerald-600 text-white font-mono text-[11px] font-bold">
+              CARA MUDAH MEMAHAMI BIT-PARALLEL
+            </span>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+              Bayangkan Setiap Huruf Adalah "Lampu Saklar" (Mati = 0, Nyala = 1)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+              Daripada mengisi kotak tabel satu per satu dari atas ke bawah, CPU menyalakan atau menggeser <strong>banyak lampu sekaligus dalam 1 detik</strong>. Di akhir langkah, <strong>hitung saja berapa lampu hijau yang menyala</strong> — itulah panjang <strong>LCS</strong>-nya!
+            </p>
+          </div>
+          <div class="shrink-0 flex items-center gap-3 bg-white dark:bg-slate-900 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div class="text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Lampu Menyala</div>
+              <div id="heroBulbCount" class="text-2xl font-mono font-bold text-emerald-500">0</div>
+            </div>
+            <div class="text-slate-300 dark:text-slate-700 text-xl font-bold">=</div>
+            <div class="text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Panjang LCS</div>
+              <div id="heroLcsCount" class="text-2xl font-mono font-bold text-cyan-500">0</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. PITA PEMINDAIAN TEKS (HURUF YANG SEDANG MASUK SATU PER SATU) -->
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              Bagian 1 · Huruf yang Sedang Dibaca (Satu per Satu)
+            </span>
+            <h3 class="text-sm font-bold mt-0.5">
+              Klik "Next ▶" untuk Mengirim 1 Huruf ke Panel Lampu di Bawah
+            </h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="iterBlocksBadge" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-600 dark:text-slate-300">
+              2 Blok Word
+            </span>
+            <span id="iterBitOpsBadge" class="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/30 font-mono text-xs text-cyan-600 dark:text-cyan-400 font-semibold">
+              0 Operasi CPU
+            </span>
+          </div>
+        </div>
+
+        <!-- Barisan Karakter Sekuens Teks -->
+        <div id="textScannerStrip" class="flex flex-wrap items-center gap-1.5 py-1.5"></div>
+
+        <!-- Cerita Bahasa Manusia untuk Langkah Ini -->
+        <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <p id="iterStepDesc" class="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed">
+            Semua lampu masih mati (0). Tekan Next ▶ untuk mulai mengirim huruf pertama!
+          </p>
+          <span id="iterCarryStatus" class="shrink-0 px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Status: Siap
+          </span>
+        </div>
+      </div>
+
+      <!-- 2. PANEL SAKLAR LAMPU BIT-PARALLEL (VISUAL AWAM & INTUITIF) -->
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div>
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+              Bagian 2 · Papan Saklar Lampu (Diproses Serentak Oleh CPU)
+            </span>
+            <h3 class="text-sm font-bold mt-0.5">
+              Perubahan Kondisi Lampu Sebelum dan Sesudah Huruf Dicocokkan
+            </h3>
+          </div>
+
+          <!-- Toggle Mode Bahasa Awam vs Register Teknis -->
+          <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+            <button id="btnViewFocus" type="button" class="px-3 py-1.5 rounded-lg font-semibold bg-emerald-600 text-white shadow-sm transition">
+              💡 Mode Mudah (Lampu)
+            </button>
+            <button id="btnViewDetail" type="button" class="px-3 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+              ⚙️ Mode Teknis (Register CPU)
+            </button>
+          </div>
+        </div>
+
+        <!-- Legenda Visual Saklar Lampu -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <span class="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-400 font-mono font-bold flex items-center justify-center shrink-0">0</span>
+            <div>
+              <div class="font-semibold">Lampu Mati (Bit 0)</div>
+              <div class="text-[11px] text-slate-500">Belum ada kecocokan di posisi ini</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-cyan-500/5 border border-cyan-500/20">
+            <span class="w-6 h-6 rounded-lg bg-cyan-500 text-white font-mono font-bold flex items-center justify-center shrink-0">1</span>
+            <div>
+              <div class="font-semibold text-cyan-600 dark:text-cyan-400">Huruf Sama (Bit 1)</div>
+              <div class="text-[11px] text-slate-500">Posisi di mana hurufnya sama persis</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
+            <span class="w-6 h-6 rounded-lg bg-emerald-500 text-white font-mono font-bold flex items-center justify-center shrink-0">💡</span>
+            <div>
+              <div class="font-semibold text-emerald-600 dark:text-emerald-400">Lampu Skor Menyala (Bit 1)</div>
+              <div class="text-[11px] text-slate-500">Setiap lampu menyala = +1 poin LCS</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Container Panel Lampu Sejajar -->
+        <div id="bitwiseFocusedContainer" class="space-y-3 overflow-x-auto"></div>
+      </div>
+
+      <!-- 3. JEMBATAN PEMAHAMAN: KENAPA JUMLAH LAMPU SAMA DENGAN TABEL DP BIASA? -->
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+              Bagian 3 · Bukti Kesetaraan Matematis
+            </span>
+            <h3 class="text-sm font-bold mt-0.5">
+              Rahasia di Balik Lampu: Baris Tabel DP Biasa vs. Bit-Parallel
+            </h3>
+          </div>
+          <span id="dpBridgeBadge" class="px-2.5 py-1 rounded-lg bg-purple-500/10 border border-purple-500/30 font-mono text-xs text-purple-600 dark:text-purple-400 font-bold">
+            Skor Tabel = 0 | Lampu = 0
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          Pada cara biasa, skor LCS naik bertahap dari kiri ke kanan (misalnya <span class="font-mono">0 → 1 → 1 → 2 → 2</span>). Bit-Parallel cukup menandai <strong>titik di mana skor itu naik (+1)</strong> dengan menyalakan lampu (<span class="font-mono">1</span>). Karena itu, menghitung total lampu yang menyala pasti sama dengan skor ujung tabel!
+        </p>
+        <div id="dpBridgeContainer" class="overflow-x-auto pt-1"></div>
+      </div>
+
+      <!-- 4. KAMUS MASKER KARAKTER peqBuf (COLLAPSIBLE) -->
+      <details class="group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
+        <summary class="flex items-center justify-between cursor-pointer list-none">
+          <div class="flex items-center gap-2.5">
+            <span class="w-6 h-6 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center font-mono text-xs font-bold">
+              #
+            </span>
+            <div>
+              <h3 class="text-sm font-bold">Lihat Kamus Posisi Huruf (<span class="font-mono text-purple-500">peqBuf</span>)</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Klik untuk melihat peta posisi lampu untuk setiap huruf A, T, C, G</p>
+            </div>
+          </div>
+          <span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-open:hidden">
+            Buka ▼
+          </span>
+          <span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hidden group-open:inline">
+            Tutup ▲
+          </span>
+        </summary>
+        <div id="peqTableContainer" class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </details>
+    </div>
+
+    <!-- =====================================================================
+         MODE 2: VISUALISASI REKURSIF TOP-DOWN DP & HASH MAP MEMOIZATION
+         ===================================================================== -->
+    <div id="tab-recursive" class="tab-panel hidden space-y-5">
+      <!-- Kartu Metrik Rekursif (rekursif.go) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Total Panggilan <span class="font-mono">lcsRec()</span></div>
+          <div id="recTotalCalls" class="text-xl sm:text-2xl font-mono font-bold text-amber-600 dark:text-amber-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Termasuk Cache Hit &amp; Miss</div>
+        </div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Cache Miss (Hitung Baru)</div>
+          <div id="recCacheMiss" class="text-xl sm:text-2xl font-mono font-bold text-rose-600 dark:text-rose-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Alokasi entri <span class="font-mono">map[[2]int]int</span></div>
+        </div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Cache Hit (Ambil Memo)</div>
+          <div id="recCacheHit" class="text-xl sm:text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Kompleksitas lookup O(1)</div>
+        </div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Kedalaman Call Stack</div>
+          <div id="recStackDepth" class="text-xl sm:text-2xl font-mono font-bold text-purple-600 dark:text-purple-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Maksimum O(|A| + |B|)</div>
+        </div>
+      </div>
+
+      <!-- Banner Status Langkah Rekursif -->
+      <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span class="inline-block px-2 py-0.5 rounded-md bg-amber-600 text-white font-mono text-[11px] font-bold uppercase mb-1">
+            Inspeksi Rekursif Top-Down DP
+          </span>
+          <p id="recStepDesc" class="text-sm font-medium text-slate-800 dark:text-slate-100">
+            Memulai rekursi dari indeks awal lcsRec(a, b, 0, 0, memo). Gunakan tombol Next / Play untuk menelusuri pohon rekursi.
+          </p>
+        </div>
+        <div id="recEventBadge" class="shrink-0 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs font-bold">
+          STATE: (0, 0)
+        </div>
+      </div>
+
+      <!-- Grid Matriks DP & Isi Hash Map Memoization -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Matriks State (i, j) -->
+        <div class="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-bold">Matriks State Rekursi <span class="font-mono text-amber-500">lcsRec(i, j)</span></h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Menampilkan pengisian state dari bawah ke atas saat rekursi kembali (unwinding)</p>
+            </div>
+            <div class="flex flex-wrap gap-2 text-[11px]">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-amber-500 inline-block"></span> Aktif</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-rose-500/80 inline-block"></span> Cache Miss</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-emerald-500/80 inline-block"></span> Cache Hit</span>
+            </div>
+          </div>
+
+          <div id="recMatrixContainer" class="overflow-x-auto flex-1 flex items-center justify-center py-2"></div>
+        </div>
+
+        <!-- Panel Call Stack & Isi Hash Map map[[2]int]int -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Call Stack Aktif -->
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
+            <h3 class="text-sm font-bold mb-1">Call Stack Rekursi Aktif</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Tumpukan pemanggilan fungsi <span class="font-mono">lcsRec</span> yang sedang menunggu hasil anak</p>
+            <div id="recCallStackList" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs">
+              <span class="text-slate-400">Stack kosong</span>
+            </div>
+          </div>
+
+          <!-- Tabel Isi Hash Map Go -->
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-2">
+              <div>
+                <h3 class="text-sm font-bold">Isi Memori <span class="font-mono text-purple-500">map[[2]int]int</span></h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Entri hash map yang dialokasikan di Heap Go</p>
+              </div>
+              <span id="recMapCountBadge" class="px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 font-mono text-xs font-bold">
+                0 entri
+              </span>
+            </div>
+            <div id="recMemoTableContainer" class="max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0">
+                  <tr>
+                    <th class="px-3 py-2">Key [i, j]</th>
+                    <th class="px-3 py-2">Karakter</th>
+                    <th class="px-3 py-2">Nilai LCS</th>
+                  </tr>
+                </thead>
+                <tbody id="recMemoTbody" class="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tr><td colspan="3" class="px-3 py-4 text-center text-slate-400">Belum ada entri di dalam map</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         MODE 3: SIMULASI SKENARIO BATCH (PROSES A: 1 -> n VS PROSES B: n -> n)
+         ===================================================================== -->
+    <div id="tab-batch" class="tab-panel hidden space-y-5">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+          <div class="md:col-span-6 space-y-2">
+            <h2 class="text-base font-bold">Kalkulator &amp; Visualisasi Pertumbuhan Pasangan Dataset</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Bandingkan lonjakan jumlah pasangan evaluasi pada dataset <span class="font-mono">chimpanzee.txt</span> (maksimum 1.683 sekuens) antara <strong>Proses A (1 → n)</strong> yang tumbuh linear <span class="font-mono">O(n)</span> dan <strong>Proses B (n → n)</strong> yang tumbuh kuadratik <span class="font-mono">O(n²)</span>.
+            </p>
+          </div>
+          <div class="md:col-span-6 space-y-3 bg-slate-100 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div class="flex justify-between items-center">
+              <label for="batchNSlider" class="text-xs font-semibold">Ukuran Subset Data (<span class="font-mono">n</span>):</label>
+              <span id="batchNValue" class="px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono text-sm font-bold">n = 10</span>
+            </div>
+            <input id="batchNSlider" type="range" min="3" max="25" value="10" class="w-full accent-emerald-500 cursor-pointer" />
+            <div class="flex justify-between text-[11px] font-mono text-slate-500">
+              <span>n = 3</span>
+              <span>n = 10</span>
+              <span>n = 25 (Graf Interaktif)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Perbandingan Metrik Proses A vs Proses B -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-6">
+          <!-- Kartu Proses A -->
+          <div class="rounded-2xl border border-cyan-500/30 bg-cyan-500/5 p-4 sm:p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-xs font-bold">PROSES A (1 → n)</span>
+              <span class="font-mono text-xs text-cyan-600 dark:text-cyan-400 font-semibold">Linear: (n - 1) Pasangan</span>
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-300">
+              Membandingkan sekuens induk pertama (<span class="font-mono">s[0]</span>) terhadap seluruh <span class="font-mono">n - 1</span> sekuens lainnya.
+            </p>
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Jumlah Pasangan</div>
+                <div id="batchPairsA" class="font-mono text-base font-bold text-cyan-600 dark:text-cyan-400">9</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Est. Rekursif</div>
+                <div id="batchTimeRecA" class="font-mono text-sm font-bold text-amber-500">20.1 ms</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Est. Iteratif</div>
+                <div id="batchTimeIterA" class="font-mono text-sm font-bold text-emerald-500">0.06 ms</div>
+              </div>
+            </div>
+            <!-- SVG Graf Star Topology 1 -> n -->
+            <div class="rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2 flex flex-col items-center">
+              <svg id="svgGraphA" class="w-full h-52" viewBox="0 0 360 210"></svg>
+              <span class="text-[11px] text-slate-500 mt-1">Topologi Bintang (1 Induk ke n-1 Sekuens)</span>
+            </div>
+          </div>
+
+          <!-- Kartu Proses B -->
+          <div class="rounded-2xl border border-purple-500/30 bg-purple-500/5 p-4 sm:p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 rounded-lg bg-purple-600 text-white text-xs font-bold">PROSES B (n → n)</span>
+              <span class="font-mono text-xs text-purple-600 dark:text-purple-400 font-semibold">Kuadratik: n(n - 1)/2 Pasangan</span>
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-300">
+              Membandingkan seluruh kombinasi pasangan unik <span class="font-mono">(s[i], s[j])</span> dengan syarat <span class="font-mono">i &lt; j</span>.
+            </p>
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Jumlah Pasangan</div>
+                <div id="batchPairsB" class="font-mono text-base font-bold text-purple-600 dark:text-purple-400">45</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Est. Rekursif</div>
+                <div id="batchTimeRecB" class="font-mono text-sm font-bold text-rose-500">6.10 s</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] text-slate-500">Est. Iteratif</div>
+                <div id="batchTimeIterB" class="font-mono text-sm font-bold text-emerald-500">1.02 ms</div>
+              </div>
+            </div>
+            <!-- SVG Graf Complete Graph K_n -->
+            <div class="rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2 flex flex-col items-center">
+              <svg id="svgGraphB" class="w-full h-52" viewBox="0 0 360 210"></svg>
+              <span class="text-[11px] text-slate-500 mt-1">Topologi Graf Lengkap Kₙ (Semua Pasangan Unik)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kalkulator Skala Dataset Penuh (1.683 Sekuens) -->
+        <div class="mt-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Proyeksi Skala Besar Berdasarkan Data Empiris Laporan (n = 50, 500, &amp; Full 1.683 Sekuens)
+            </h3>
+            <span class="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-semibold">Speedup Hingga 8.373×</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs font-mono">
+              <thead class="border-b border-slate-300 dark:border-slate-800 text-slate-500">
+                <tr>
+                  <th class="py-2 pr-4">Skala Data (n)</th>
+                  <th class="py-2 px-3">Pasangan Proses B</th>
+                  <th class="py-2 px-3">Rekursif B (n → n)</th>
+                  <th class="py-2 px-3">Iteratif B (n → n)</th>
+                  <th class="py-2 pl-3">Status Toleransi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200 dark:divide-slate-800/80">
+                <tr>
+                  <td class="py-2 pr-4 font-bold">n = 50</td>
+                  <td class="py-2 px-3">1.225 pasang</td>
+                  <td class="py-2 px-3 text-amber-500">8 menit 13 detik</td>
+                  <td class="py-2 px-3 text-emerald-500">58,92 ms</td>
+                  <td class="py-2 pl-3 text-emerald-500">Kedua program aman</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-4 font-bold">n = 500</td>
+                  <td class="py-2 px-3">124.750 pasang</td>
+                  <td class="py-2 px-3 text-rose-500">&gt; 13 jam (Overload)</td>
+                  <td class="py-2 px-3 text-emerald-500">9,16 detik</td>
+                  <td class="py-2 pl-3 text-cyan-500">Hanya Iteratif Bit-Parallel layak</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-4 font-bold">n = 1.683 (Full)</td>
+                  <td class="py-2 px-3">1.415.403 pasang</td>
+                  <td class="py-2 px-3 text-rose-500">&gt; 150 jam (Tidak layak)</td>
+                  <td class="py-2 px-3 text-emerald-500">~104 detik (Zero-Alloc)</td>
+                  <td class="py-2 pl-3 text-cyan-500">Hanya Iteratif Bit-Parallel layak</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         MODE 4: PANDUAN & PENJELASAN LENGKAP KOMPONEN VISUALISASI
+         ===================================================================== -->
+    <div id="tab-guide" class="tab-panel hidden space-y-6">
+      <!-- Pengantar Panduan -->
+      <div class="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-purple-500/10 p-5 sm:p-6">
+        <span class="inline-block px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-mono text-xs font-bold uppercase mb-2">
+          Dokumentasi Edukatif &amp; Referensi Presentasi
+        </span>
+        <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+          Panduan &amp; Penjelasan Lengkap Komponen Visualisasi
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+          Halaman ini merangkum arti dari setiap indikator, blok bit, matriks memori, dan grafik topologi yang ditampilkan pada aplikasi agar mudah dipahami saat analisis kompleksitas algoritma maupun presentasi studi kasus <strong>Mutasi Sekuens Genetik</strong> (<span class="font-mono">Tingkat Mutasi = 1.0 - LCS(a, b) / max(|a|, |b|)</span>).
+        </p>
+      </div>
+
+      <!-- Bagian 1: Penjelasan Tab 1 (Iteratif Bit-Parallel) -->
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4">
+        <div class="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <span class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-500 flex items-center justify-center font-bold">1</span>
+          <div>
+            <h3 class="text-base font-bold">Penjelasan Mode 1: Iteratif Bit-Parallel (<span class="font-mono text-emerald-500">iteratif.go</span>)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Bagaimana algoritma Myers / Hyyrö memproses puluhan sel DP sekaligus dalam 1 siklus CPU</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm leading-relaxed">
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+            <h4 class="font-bold text-cyan-600 dark:text-cyan-400">A. Mengapa Sekuens A dan Sekuens B Ditukar (Auto-Swap)?</h4>
+            <p class="text-slate-600 dark:text-slate-300">
+              Algoritma Bit-Parallel mengemas karakter dari <strong>sekuens yang lebih pendek</strong> ke dalam blok-blok register CPU (<em>Word Vector</em>). Jika Sekuens B ternyata lebih pendek dari Sekuens A, sistem otomatis menukarnya (<span class="font-mono">Swap</span>) agar jumlah blok word <span class="font-mono">w = ceil(m / W)</span> seminimal mungkin dan loop berjalan lebih cepat.
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+            <h4 class="font-bold text-emerald-600 dark:text-emerald-400">B. Ukuran Blok Word (4-Bit, 8-Bit, vs 64-Bit <span class="font-mono">uint64</span>)</h4>
+            <p class="text-slate-600 dark:text-slate-300">
+              Pada kode Go asli (<span class="font-mono">iteratif.go</span>), digunakan tipe <span class="font-mono">uint64</span> sehingga 1 blok menampung <strong>64 bit</strong> serentak. Di web ini disediakan pilihan <strong>4-bit</strong> dan <strong>8-bit</strong> sebagai mode edukasi multi-word agar Anda dapat mengamati secara visual bagaimana string dipecah menjadi <span class="font-mono">Word[0]</span>, <span class="font-mono">Word[1]</span>, dst., serta melihat rambatan sinyal <em>carry/borrow</em> di antara kedua blok tersebut.
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+            <h4 class="font-bold text-purple-600 dark:text-purple-400">C. Tabel <span class="font-mono">peqBuf[char]</span> &amp; Konsep Zero-Allocation</h4>
+            <p class="text-slate-600 dark:text-slate-300">
+              Sebelum perbandingan dimulai, setiap karakter unik pada sekuens pendek dipetakan ke posisi bit-nya pada tabel ASCII <span class="font-mono">peqBuf</span> (bit <span class="font-mono">1</span> = karakter cocok di indeks tersebut). Karena <em>slice buffer</em> global <span class="font-mono">peqBuf</span> dan <span class="font-mono">dpBuf</span> dipakai ulang terus-menerus tanpa membuat alokasi memori baru di <em>heap</em>, teknik ini mencapai <strong>Zero-Allocation (0 Bytes)</strong>.
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+            <h4 class="font-bold text-amber-600 dark:text-amber-400">D. 4 Langkah Operasi Bitwise &amp; Cara Mendapat Panjang LCS</h4>
+            <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
+              <li><strong>Step 1 (<span class="font-mono">X = peq[ch] | V</span>):</strong> Menggabungkan status DP lama dengan masker posisi karakter saat ini.</li>
+              <li><strong>Step 2 (<span class="font-mono">Shift &amp; Carry</span>):</strong> Menggeser bit ke kiri (<span class="font-mono">&lt;&lt; 1</span>) dan menyalurkan bit MSB dari <span class="font-mono">Word[0]</span> sebagai <span class="font-mono">carryIn</span> ke <span class="font-mono">Word[1]</span>.</li>
+              <li><strong>Step 3 (<span class="font-mono">Sub64</span>):</strong> Pengurangan biner memicu <strong>efek domino borrow</strong> untuk memperbarui seluruh baris sel DP sekaligus dalam 1 siklus instruksi.</li>
+              <li><strong>Step 4 (<span class="font-mono">V_new = X &amp; (X ^ Y)</span>):</strong> Memperbarui <span class="font-mono">dpBuf</span>. Di akhir iterasi, <strong>jumlah bit bernilai 1</strong> (<span class="font-mono">bits.OnesCount64</span>) adalah panjang LCS!</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian 2: Penjelasan Tab 2 & Tab 3 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Penjelasan Tab 2 -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div class="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <span class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold">2</span>
+            <div>
+              <h3 class="text-base font-bold">Mode 2: Rekursif Top-Down DP (<span class="font-mono text-amber-500">rekursif.go</span>)</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Alasan terjadinya overhead memori dan Garbage Collector</p>
+            </div>
+          </div>
+          <div class="space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p>
+              <strong class="text-slate-900 dark:text-white">Matriks State <span class="font-mono">lcsRec(i, j)</span>:</strong> Memperlihatkan evaluasi dari indeks <span class="font-mono">(0, 0)</span> turun ke ujung string.
+            </p>
+            <p>
+              <strong class="text-rose-500">Cache Miss vs.</strong> <strong class="text-emerald-500">Cache Hit:</strong> Saat pasangan <span class="font-mono">(i, j)</span> belum pernah dihitung (<em>Cache Miss</em>), fungsi bercabang rekursif dan mengalokasikan entri baru ke <span class="font-mono">map[[2]int]int</span>. Jika state yang sama muncul lagi (<em>Cache Hit</em>), nilainya langsung diambil dalam <span class="font-mono">O(1)</span>.
+            </p>
+            <p>
+              <strong class="text-purple-500">Call Stack &amp; Beban Garbage Collector (GC):</strong> Setiap pasangan string yang diuji membuat objek <span class="font-mono">map[[2]int]int</span> baru di memori <em>heap</em> serta menumpuk <em>Call Stack</em> sedalam <span class="font-mono">O(|A| + |B|)</span>, sehingga memicu siklus pembersihan GC berulang kali.
+            </p>
+          </div>
+        </div>
+
+        <!-- Penjelasan Tab 3 -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div class="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <span class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center font-bold">3</span>
+            <div>
+              <h3 class="text-base font-bold">Mode 3: Skenario Batch (<span class="font-mono text-cyan-500">1→n</span> vs <span class="font-mono text-purple-500">n→n</span>)</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Pertumbuhan linear vs kuadratik pada dataset 1.683 sekuens</p>
+            </div>
+          </div>
+          <div class="space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p>
+              <strong class="text-cyan-500">Proses A (1 → n — Topologi Bintang / Linear):</strong> Sekuens induk pertama (<span class="font-mono">s[0]</span>) dibandingkan dengan <span class="font-mono">n - 1</span> sekuens lainnya. Beban komputasi tumbuh secara <strong>linear</strong> <span class="font-mono">O(n)</span>.
+            </p>
+            <p>
+              <strong class="text-purple-500">Proses B (n → n — Graf Lengkap / Kuadratik):</strong> Seluruh kombinasi pasangan unik <span class="font-mono">(s[i], s[j])</span> dengan <span class="font-mono">i &lt; j</span> dievaluasi sebanyak <span class="font-mono">n(n - 1) / 2</span> kali.
+            </p>
+            <p>
+              <strong class="text-emerald-500">Dampak Skala Penuh (<span class="font-mono">n = 1.683</span>):</strong> Pada Proses B, jumlah pasangan mencapai <strong>1.415.403 pasangan</strong>. Versi rekursif membutuhkan &gt;150 jam, sedangkan versi iteratif Bit-Parallel menyelesaikannya dalam ~104 detik!
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian 3: Kamus Istilah Ringkas Terintegrasi -->
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6">
+        <h3 class="text-base font-bold mb-1">Kamus Istilah &amp; Singkatan Teknis</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Referensi cepat istilah yang muncul di seluruh antarmuka visualisasi dan laporan</p>
+        <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              <tr>
+                <th class="px-3.5 py-2.5">Istilah / Singkatan</th>
+                <th class="px-3.5 py-2.5">Kepanjangan</th>
+                <th class="px-3.5 py-2.5">Arti &amp; Peran dalam Algoritma</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-300">
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-emerald-500">LCS</td>
+                <td class="px-3.5 py-2 italic">Longest Common Subsequence</td>
+                <td class="px-3.5 py-2">Deretan karakter bersama terpanjang dengan urutan relatif yang sama (tidak harus bersebelahan langsung).</td>
+              </tr>
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-cyan-500">Bit-Parallel</td>
+                <td class="px-3.5 py-2 italic">Bit-Level Parallelism</td>
+                <td class="px-3.5 py-2">Teknik mengemas banyak status DP ke dalam satu register CPU (seperti <span class="font-mono">uint64</span>) untuk diproses serentak dalam 1 siklus.</td>
+              </tr>
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-purple-500">peqBuf / dpBuf</td>
+                <td class="px-3.5 py-2 italic">Pattern Equality &amp; DP Buffer</td>
+                <td class="px-3.5 py-2">Penyangga memori (<em>slice</em> global) yang didaur ulang terus-menerus untuk mencapai <em>Zero-Allocation</em>.</td>
+              </tr>
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-rose-500">Sub64</td>
+                <td class="px-3.5 py-2 italic">64-Bit Subtraction with Borrow</td>
+                <td class="px-3.5 py-2">Pengurangan bilangan bulat 64-bit yang merambatkan sinyal pinjaman antar sel/blok DP secara instan.</td>
+              </tr>
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-amber-500">Memoization</td>
+                <td class="px-3.5 py-2 italic">Top-Down DP Caching</td>
+                <td class="px-3.5 py-2">Penyimpanan hasil sub-masalah rekursif ke dalam <span class="font-mono">map[[2]int]int</span> agar tidak dihitung ulang.</td>
+              </tr>
+              <tr>
+                <td class="px-3.5 py-2 font-mono font-bold text-slate-800 dark:text-slate-200">GC</td>
+                <td class="px-3.5 py-2 italic">Garbage Collector</td>
+                <td class="px-3.5 py-2">Sistem pembersih memori otomatis pada bahasa Go yang terbebani jika jutaan <span class="font-mono">map</span> baru dibuat terus-menerus.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-4 px-4 sm:px-6 text-center text-xs text-slate-500 dark:text-slate-400">
+    Visualisasi Edukatif Analisis Kompleksitas Algoritma — Studi Kasus Mutasi Sekuens Genetik (<span class="font-mono">iteratif.go</span> vs <span class="font-mono">rekursif.go</span>)
+  </footer>
+
+  <!-- =========================================================================
+       LOGIKA SIMULASI & VISUALISASI INTERAKTIF (JAVASCRIPT)
+       ========================================================================= -->
+  <script>
+    // State global aplikasi visualisasi
+    const state = {
+      seqA: 'ATCGATCGATCG',
+      seqB: 'ACGTATCGTA',
+      wordSize: 8,
+      activeTab: 'iterative',
+      iterViewMode: 'focus',
+      currentStep: 0,
+      isPlaying: false,
+      timerId: null,
+      speedMs: 750,
+      iterSim: null,
+      recSim: null,
+    };
+
+    // Referensi elemen DOM utama
+    const elSeqA = document.getElementById('seqA');
+    const elSeqB = document.getElementById('seqB');
+    const elWordSize = document.getElementById('wordSize');
+    const elStepIndicator = document.getElementById('stepIndicator');
+    const elMetricLcs = document.getElementById('metricLcs');
+    const elMetricMutation = document.getElementById('metricMutation');
+    const elBtnPlay = document.getElementById('btnPlay');
+    const elSpeedRange = document.getElementById('speedRange');
+
+    /**
+     * Membersihkan dan memvalidasi input string sekuens (hanya huruf A-Z kapital, minimal 1 karakter)
+     */
+    function sanitizeSeq(raw) {
+      const cleaned = (raw || '').toUpperCase().replace(/[^A-Z]/g, '');
+      return cleaned.length > 0 ? cleaned : 'A';
+    }
+
+    /**
+     * Merender blok word dengan HURUF TARGET SEJAJAR VERTIKAL di atas setiap kotak lampu/bit
+     * dilengkapi ikon visual (💡 untuk skor aktif, ✓ untuk huruf cocok) agar intuitif tanpa perlu paham biner.
+     */
+    function renderAlignedWordBlocksHTML(wordArray, B, patternStr, options = {}) {
+      const {
+        highlightColor = 'emerald',
+        prevWordArray = null,
+        showCarryBadge = false,
+        carries = [],
+        borrows = [],
+        isScoreRow = false,
+        isMatchRow = false,
+      } = options;
+
+      const colorMap = {
+        emerald: 'bg-emerald-500 text-white border-emerald-400 shadow-md shadow-emerald-500/25',
+        cyan: 'bg-cyan-500 text-white border-cyan-400 shadow-md shadow-cyan-500/25',
+        amber: 'bg-amber-500 text-white border-amber-400 shadow-md shadow-amber-500/25',
+        rose: 'bg-rose-500 text-white border-rose-400 shadow-md shadow-rose-500/25',
+        purple: 'bg-purple-500 text-white border-purple-400 shadow-md shadow-purple-500/25',
+      };
+
+      const activeClass = colorMap[highlightColor] || colorMap.emerald;
+      const seqLen = patternStr.length;
+
+      let html = `<div class="flex flex-wrap items-stretch gap-3">`;
+      for (let k = 0; k < wordArray.length; k++) {
+        const bitStr = toBits(wordArray[k], B);
+        const prevBitStr = prevWordArray ? toBits(prevWordArray[k], B) : null;
+        const startBit = k * B;
+        const endBit = Math.min((k + 1) * B - 1, Math.max(0, seqLen - 1));
+
+        html += `
+          <div class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+            <div class="flex items-center justify-between gap-3 mb-2 text-[10px] font-mono text-slate-400">
+              <span class="font-bold text-slate-600 dark:text-slate-300">Blok Word[${k}]</span>
+              <span>huruf ke-${endBit + 1}..${startBit + 1}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+        `;
+
+        // Iterasi dari MSB (kiri) ke LSB (kanan)
+        for (let pos = B - 1; pos >= 0; pos--) {
+          const globalIdx = k * B + pos;
+          const strPos = B - 1 - pos;
+          const bitChar = bitStr[strPos];
+          const prevBitChar = prevBitStr ? prevBitStr[strPos] : bitChar;
+          const isOutOfBounds = globalIdx >= seqLen;
+          const isOne = bitChar === '1';
+          const isNewlyActivated = prevBitStr && prevBitChar === '0' && bitChar === '1';
+          const targetChar = !isOutOfBounds ? patternStr[globalIdx] : '·';
+
+          let boxStyle =
+            'bg-slate-100 dark:bg-slate-900 text-slate-400 dark:text-slate-600 border-slate-200 dark:border-slate-800';
+          if (isNewlyActivated) {
+            boxStyle = 'bg-amber-500 text-white border-amber-300 ring-2 ring-amber-400/60 scale-110 shadow-lg';
+          } else if (isOne) {
+            boxStyle = activeClass;
+          } else if (isOutOfBounds) {
+            boxStyle =
+              'bg-transparent text-slate-300 dark:text-slate-800 border-dashed border-slate-200 dark:border-slate-800';
+          }
+
+          // Tampilan isi kotak: angka bit + indikator kecil di sudut bila mode mudah
+          let innerLabel = bitChar;
+          if (!isOutOfBounds && isOne && isScoreRow) {
+            innerLabel = `<span class="flex flex-col items-center leading-none"><span class="text-[11px]">💡</span><span class="text-[9px] opacity-90">1</span></span>`;
+          } else if (!isOutOfBounds && isOne && isMatchRow) {
+            innerLabel = `<span class="flex flex-col items-center leading-none"><span class="text-[11px]">✓</span><span class="text-[9px] opacity-90">1</span></span>`;
+          }
+
+          html += `
+            <div class="flex flex-col items-center gap-1" title="Huruf '${targetChar}' (indeks ${globalIdx}) → Bit ${bitChar}">
+              <span class="text-xs font-mono font-bold ${
+                isOutOfBounds
+                  ? 'text-slate-300 dark:text-slate-800'
+                  : isOne
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-slate-400 dark:text-slate-500'
+              }">${targetChar}</span>
+              <span class="bit-box w-8 h-9 rounded-xl text-xs font-mono font-bold flex items-center justify-center border ${boxStyle}">
+                ${innerLabel}
+              </span>
+            </div>
+          `;
+        }
+
+        html += `</div>`;
+
+        if (showCarryBadge) {
+          const cIn = carries[k] || 0n;
+          const bOut = borrows[k] || 0n;
+          html += `
+            <div class="mt-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex justify-between text-[10px] font-mono">
+              <span class="${cIn === 1n ? 'text-amber-500 font-bold' : 'text-slate-400'}">carryIn: ${cIn}</span>
+              <span class="${bOut === 1n ? 'text-rose-500 font-bold' : 'text-slate-400'}">borrowOut: ${bOut}</span>
+            </div>
+          `;
+        }
+
+        html += `</div>`;
+      }
+      html += `</div>`;
+      return html;
+    }
+
+    /**
+     * Render seluruh antarmuka Tab 1: Iteratif Bit-Parallel (Analogi Lampu Saklar + Jembatan Tabel DP)
+     */
+    function renderIterativeUI() {
+      const { steps, uniqueChars, peq, numBlocks, wordSize, pattern, text, swapped } = state.iterSim;
+      const step = steps[Math.min(state.currentStep, steps.length - 1)];
+
+      // Update Hero Counter Lampu = LCS
+      document.getElementById('heroBulbCount').textContent = step.lcsLen;
+      document.getElementById('heroLcsCount').textContent = step.lcsLen;
+
+      // 1. Banner Auto-Swap
+      const swapBanner = document.getElementById('swapNoticeBanner');
+      if (swapped) {
+        swapBanner.classList.remove('hidden');
+        document.getElementById('swapNoticeText').textContent =
+          `Auto-Swap aktif: Sekuens B ("${state.seqB}") lebih pendek daripada Sekuens A ("${state.seqA}"), sehingga dijadikan deretan saklar lampu (${numBlocks} blok).`;
+      } else {
+        swapBanner.classList.add('hidden');
+      }
+
+      // 2. Badge Info Ringkas
+      document.getElementById('iterBlocksBadge').textContent = `${numBlocks} Blok Word (${wordSize}-bit)`;
+      document.getElementById('iterBitOpsBadge').textContent = `${step.totalOps} Operasi CPU`;
+
+      const carryEl = document.getElementById('iterCarryStatus');
+      if (step.charIdx < 0) {
+        carryEl.textContent = '0 Lampu Menyala';
+        carryEl.className = 'shrink-0 px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300';
+      } else if (step.gainedPoint) {
+        carryEl.textContent = `🎉 +1 Lampu Baru Menyala! (Total: ${step.lcsLen})`;
+        carryEl.className = 'shrink-0 px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold bg-emerald-600 text-white shadow-sm';
+      } else {
+        carryEl.textContent = `Lampu Bergeser / Tetap (${step.lcsLen} Menyala)`;
+        carryEl.className = 'shrink-0 px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30';
+      }
+
+      document.getElementById('iterStepDesc').textContent = step.humanDesc;
+
+      // 3. Pita Pemindaian Karakter Teks (Text Scanner Strip)
+      const scannerEl = document.getElementById('textScannerStrip');
+      let stripHTML = `
+        <div class="px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold border ${
+          step.charIdx === -1
+            ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+            : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+        }">
+          AWAL
+        </div>
+      `;
+
+      for (let idx = 0; idx < text.length; idx++) {
+        const ch = text[idx];
+        const isCurrent = idx === step.charIdx;
+        const isDone = idx < step.charIdx;
+
+        let pillClass =
+          'bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700';
+        if (isCurrent) {
+          pillClass =
+            'bg-emerald-600 text-white border-emerald-400 ring-2 ring-emerald-400/50 scale-110 shadow-md z-10';
+        } else if (isDone) {
+          pillClass =
+            'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30';
+        }
+
+        stripHTML += `
+          <div class="flex flex-col items-center">
+            <span class="text-[9px] font-mono ${isCurrent ? 'text-emerald-500 font-bold' : 'text-slate-400'}">${idx + 1}</span>
+            <div class="w-8 h-9 rounded-xl border font-mono text-sm font-bold flex items-center justify-center transition-all ${pillClass}">
+              ${ch}
+            </div>
+          </div>
+        `;
+      }
+      scannerEl.innerHTML = stripHTML;
+
+      // 4. Alur Saklar Lampu Bit-Parallel (Mode Mudah vs Mode Teknis Register)
+      const focusStages = [
+        {
+          stepNum: '1',
+          badgeColor: 'bg-purple-600',
+          title: 'Kondisi Lampu Sebelumnya (Skor Lama)',
+          subtitle: 'Lampu yang sudah menyala dari huruf-huruf sebelumnya',
+          data: step.V_prev,
+          color: 'purple',
+          prevData: null,
+          showCarry: false,
+          isScoreRow: true,
+          isMatchRow: false,
+        },
+        {
+          stepNum: '2',
+          badgeColor: 'bg-cyan-600',
+          title:
+            step.charIdx >= 0
+              ? `Posisi Huruf yang Sama dengan '${step.charVal}'`
+              : `Menunggu Huruf Pertama...`,
+          subtitle:
+            step.charIdx >= 0
+              ? `Tanda ✓ (1) menunjukkan huruf '${step.charVal}' ada di posisi tersebut`
+              : 'Belum ada huruf yang dicocokkan',
+          data: step.peqActive,
+          color: 'cyan',
+          prevData: null,
+          showCarry: false,
+          isScoreRow: false,
+          isMatchRow: true,
+        },
+        {
+          stepNum: '3',
+          badgeColor: 'bg-emerald-600',
+          title: `Hasil Akhir Setelah Digabung → ${step.lcsLen} Lampu Menyala (Panjang LCS = ${step.lcsLen})`,
+          subtitle: 'Lampu kuning (jika ada) adalah skor baru yang baru saja menyala pada langkah ini',
+          data: step.V_new,
+          color: 'emerald',
+          prevData: step.V_prev,
+          showCarry: false,
+          isScoreRow: true,
+          isMatchRow: false,
+        },
+      ];
+
+      const detailStages = [
+        focusStages[0],
+        focusStages[1],
+        {
+          stepNum: '2a',
+          badgeColor: 'bg-cyan-700',
+          title: 'Register Gabungan: X = peq[ch] | dpBuf',
+          subtitle: 'Operasi Bitwise OR menggabungkan kandidat posisi cocok baru dan lama',
+          data: step.X,
+          color: 'cyan',
+          prevData: null,
+          showCarry: false,
+          isScoreRow: false,
+          isMatchRow: false,
+        },
+        {
+          stepNum: '2b',
+          badgeColor: 'bg-amber-600',
+          title: 'Register Geser: V_shift = (dpBuf << 1) | carryIn',
+          subtitle: 'Menggeser status DP ke kiri 1 bit dan mengirim MSB antar blok word',
+          data: step.V_shift,
+          color: 'amber',
+          prevData: null,
+          showCarry: true,
+          isScoreRow: false,
+          isMatchRow: false,
+        },
+        {
+          stepNum: '2c',
+          badgeColor: 'bg-rose-600',
+          title: 'Register Pengurangan: Y = Sub64(X, V_shift, borrow)',
+          subtitle: 'Pengurangan biner yang merambatkan pinjaman (borrow) secara serentak',
+          data: step.Y,
+          color: 'rose',
+          prevData: null,
+          showCarry: true,
+          isScoreRow: false,
+          isMatchRow: false,
+        },
+        focusStages[2],
+      ];
+
+      const activeStages = state.iterViewMode === 'detail' ? detailStages : focusStages;
+
+      let flowHTML = '';
+      activeStages.forEach((st, idx) => {
+        flowHTML += `
+          <div class="p-3.5 sm:p-4 rounded-2xl border ${
+            idx === activeStages.length - 1
+              ? 'border-emerald-500/40 bg-emerald-500/5'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50'
+          }">
+            <div class="flex items-start gap-2.5 mb-2.5">
+              <span class="shrink-0 px-2 py-0.5 rounded-md ${st.badgeColor} text-white font-mono text-[11px] font-bold mt-0.5">
+                ${st.stepNum}
+              </span>
+              <div>
+                <div class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">${st.title}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">${st.subtitle}</div>
+              </div>
+            </div>
+            ${renderAlignedWordBlocksHTML(st.data, wordSize, pattern, {
+              highlightColor: st.color,
+              prevWordArray: st.prevData,
+              showCarryBadge: st.showCarry,
+              carries: step.carries,
+              borrows: step.borrows,
+              isScoreRow: st.isScoreRow,
+              isMatchRow: st.isMatchRow,
+            })}
+          </div>
+        `;
+      });
+      document.getElementById('bitwiseFocusedContainer').innerHTML = flowHTML;
+
+      // 5. Render Jembatan Pemahaman: Baris Tabel DP Biasa vs Saklar Lampu
+      document.getElementById('dpBridgeBadge').textContent =
+        `Skor Tabel Biasa = ${step.lcsLen}  |  Lampu Menyala = ${step.lcsLen}`;
+
+      // Hitung deret skor DP 1D pada langkah ini untuk dibandingkan langsung
+      const dpRow = step.dpRowSnapshot;
+      let bridgeHTML = `<div class="inline-flex items-stretch gap-1.5 font-mono text-xs">`;
+      bridgeHTML += `
+        <div class="flex flex-col justify-between pr-2 py-1 text-[11px] text-slate-500 font-sans font-semibold">
+          <div class="h-6 flex items-center">Huruf Target:</div>
+          <div class="h-7 flex items-center">Skor Tabel Biasa:</div>
+          <div class="h-7 flex items-center text-emerald-600 dark:text-emerald-400">Lampu Bit-Parallel:</div>
+        </div>
+      `;
+
+      for (let i = 0; i < pattern.length; i++) {
+        const prevScore = i === 0 ? 0 : dpRow[i - 1];
+        const currScore = dpRow[i];
+        const isStepUp = currScore > prevScore;
+
+        bridgeHTML += `
+          <div class="flex flex-col items-center gap-1">
+            <div class="w-8 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold">
+              ${pattern[i]}
+            </div>
+            <div class="w-8 h-7 rounded border ${
+              isStepUp
+                ? 'border-purple-500/50 bg-purple-500/15 text-purple-600 dark:text-purple-300 font-bold'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-500'
+            } flex items-center justify-center">
+              ${currScore}
+            </div>
+            <div class="w-8 h-7 rounded border ${
+              isStepUp
+                ? 'border-emerald-400 bg-emerald-500 text-white font-bold shadow-sm'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900 text-slate-400'
+            } flex items-center justify-center">
+              ${isStepUp ? '💡' : '0'}
+            </div>
+          </div>
+        `;
+      }
+      bridgeHTML += `</div>`;
+      document.getElementById('dpBridgeContainer').innerHTML = bridgeHTML;
+
+      // 6. Tabel Referensi Lengkap peqBuf (di dalam accordion <details>)
+      let peqHTML = '';
+      uniqueChars.forEach((ch) => {
+        const isCurrent = ch === step.charVal;
+        peqHTML += `
+          <div class="p-3 rounded-xl border transition ${
+            isCurrent
+              ? 'border-cyan-500 bg-cyan-500/10'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40'
+          }">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-mono text-xs font-bold ${isCurrent ? 'text-cyan-500' : ''}">
+                Posisi Huruf '${ch}' (peqBuf['${ch}'])
+              </span>
+              ${
+                isCurrent
+                  ? '<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-600 text-white font-bold">AKTIF</span>'
+                  : ''
+              }
+            </div>
+            ${renderAlignedWordBlocksHTML(peq[ch], wordSize, pattern, {
+              highlightColor: 'cyan',
+              isMatchRow: true,
+            })}
+          </div>
+        `;
+      });
+      document.getElementById('peqTableContainer').innerHTML = peqHTML;
+    }
+
+    /**
+     * Menghasilkan seluruh langkah simulasi Bit-Parallel LCS (Hyyrö / Myers Word Vector)
+     * beserta snapshot baris tabel DP klasik untuk jembatan pemahaman visual.
+     */
+    function buildIterativeSimulation(a, b, B) {
+      let swapped = false;
+      let pattern = a;
+      let text = b;
+      if (b.length < a.length) {
+        swapped = true;
+        pattern = b;
+        text = a;
+      }
+
+      const m = pattern.length;
+      const n = text.length;
+      const numBlocks = Math.max(1, Math.ceil(m / B));
+      const mask = (1n << BigInt(B)) - 1n;
+
+      const uniqueChars = Array.from(new Set((pattern + text).split(''))).sort();
+      const peq = {};
+      uniqueChars.forEach((ch) => {
+        peq[ch] = new Array(numBlocks).fill(0n);
+      });
+
+      for (let idx = 0; idx < m; idx++) {
+        const ch = pattern[idx];
+        const blockIdx = Math.floor(idx / B);
+        const bitPos = BigInt(idx % B);
+        peq[ch][blockIdx] |= 1n << bitPos;
+      }
+
+      const countOnes = (arr) => {
+        let total = 0;
+        for (let k = 0; k < arr.length; k++) {
+          let v = arr[k];
+          while (v > 0n) {
+            total += Number(v & 1n);
+            v >>= 1n;
+          }
+        }
+        return total;
+      };
+
+      const steps = [];
+      let V = new Array(numBlocks).fill(0n);
+      let cumulativeOps = 0;
+      let dpRow = new Array(m).fill(0);
+
+      // Langkah 0: Inisialisasi
+      steps.push({
+        stepIndex: 0,
+        charIdx: -1,
+        charVal: '-',
+        V_prev: [...V],
+        peqActive: new Array(numBlocks).fill(0n),
+        X: new Array(numBlocks).fill(0n),
+        V_shift: new Array(numBlocks).fill(0n),
+        Y: new Array(numBlocks).fill(0n),
+        V_new: [...V],
+        carries: new Array(numBlocks).fill(0n),
+        borrows: new Array(numBlocks).fill(0n),
+        hasCrossBlockTransfer: false,
+        gainedPoint: false,
+        lcsLen: 0,
+        totalOps: 0,
+        dpRowSnapshot: [...dpRow],
+        humanDesc: `Semua lampu masih mati (0). Kita akan mengirim huruf dari "${text}" satu per satu untuk dicocokkan ke deretan saklar "${pattern}".`,
+      });
+
+      let prevLcsLen = 0;
+
+      for (let j = 0; j < n; j++) {
+        const ch = text[j];
+        const peqCh = peq[ch] || new Array(numBlocks).fill(0n);
+        const V_prev = [...V];
+        const X = new Array(numBlocks).fill(0n);
+        const V_shift = new Array(numBlocks).fill(0n);
+        const Y = new Array(numBlocks).fill(0n);
+        const V_new = new Array(numBlocks).fill(0n);
+        const carries = new Array(numBlocks).fill(0n);
+        const borrows = new Array(numBlocks).fill(0n);
+
+        // Update baris DP klasik 1D untuk jembatan visual
+        const nextDpRow = [...dpRow];
+        for (let i = 0; i < m; i++) {
+          const diag = i === 0 ? 0 : dpRow[i - 1];
+          const left = i === 0 ? 0 : nextDpRow[i - 1];
+          const top = dpRow[i];
+          if (pattern[i] === ch) {
+            nextDpRow[i] = diag + 1;
+          } else {
+            nextDpRow[i] = Math.max(left, top);
+          }
+        }
+        dpRow = nextDpRow;
+
+        let carryBit = 1n;
+        let borrowBit = 0n;
+        let crossBlockFlag = false;
+
+        for (let k = 0; k < numBlocks; k++) {
+          X[k] = (peqCh[k] | V_prev[k]) & mask;
+
+          const nextCarry = (V_prev[k] >> BigInt(B - 1)) & 1n;
+          V_shift[k] = ((V_prev[k] << 1n) | carryBit) & mask;
+          if (k > 0 && carryBit === 1n) crossBlockFlag = true;
+          carries[k] = carryBit;
+          carryBit = nextCarry;
+
+          const diff = X[k] - V_shift[k] - borrowBit;
+          if (diff < 0n) {
+            Y[k] = (diff + (1n << BigInt(B))) & mask;
+            borrowBit = 1n;
+          } else {
+            Y[k] = diff & mask;
+            borrowBit = 0n;
+          }
+          borrows[k] = borrowBit;
+          if (k < numBlocks - 1 && borrowBit === 1n) crossBlockFlag = true;
+
+          V_new[k] = (X[k] & (X[k] ^ Y[k])) & mask;
+          cumulativeOps += 5;
+        }
+
+        V = [...V_new];
+        const lcsLen = countOnes(V_new);
+        const gainedPoint = lcsLen > prevLcsLen;
+        prevLcsLen = lcsLen;
+
+        const humanDesc = gainedPoint
+          ? `Huruf '${ch}' cocok dan menambah kombinasi baru! Satu lampu tambahan menyala (kuning), sehingga total lampu menyala menjadi ${lcsLen} (Panjang LCS = ${lcsLen}).`
+          : `Huruf '${ch}' dicek pada seluruh posisi sekaligus. Posisi lampu disesuaikan agar optimal untuk huruf berikutnya, total lampu menyala tetap ${lcsLen}.`;
+
+        steps.push({
+          stepIndex: j + 1,
+          charIdx: j,
+          charVal: ch,
+          V_prev,
+          peqActive: peqCh,
+          X,
+          V_shift,
+          Y,
+          V_new,
+          carries,
+          borrows,
+          hasCrossBlockTransfer: crossBlockFlag,
+          gainedPoint,
+          lcsLen,
+          totalOps: cumulativeOps,
+          dpRowSnapshot: [...dpRow],
+          humanDesc,
+        });
+      }
+
+      return { steps, uniqueChars, peq, numBlocks, wordSize: B, pattern, text, swapped };
+    }
+
+    /**
+     * Menghasilkan rekaman langkah demi langkah algoritma Rekursif Top-Down DP
+     * dengan Hash Map Memoization (seperti lcsRec pada rekursif.go).
+     */
+    function buildRecursiveSimulation(a, b) {
+      const m = a.length;
+      const n = b.length;
+      const memo = new Map();
+      const steps = [];
+      const stack = [];
+      let totalCalls = 0;
+      let cacheMisses = 0;
+      let cacheHits = 0;
+
+      // Helper snapshot isi memo map saat ini
+      const snapshotMemo = () => {
+        const arr = [];
+        memo.forEach((val, key) => {
+          const [ki, kj] = key.split(',').map(Number);
+          arr.push({ key, i: ki, j: kj, val });
+        });
+        return arr;
+      };
+
+      // Langkah awal
+      steps.push({
+        type: 'INIT',
+        i: 0,
+        j: 0,
+        activeKey: null,
+        stack: [],
+        memoSnapshot: [],
+        totalCalls: 0,
+        cacheMisses: 0,
+        cacheHits: 0,
+        lcsLen: 0,
+        desc: `Inisialisasi Hash Map kosong: memo := make(map[[2]int]int). Siap memanggil lcsRec(a, b, 0, 0, memo).`,
+      });
+
+      function lcsRec(i, j) {
+        totalCalls++;
+        const key = `${i},${j}`;
+        stack.push(`(${i},${j})`);
+
+        // Base case
+        if (i === m || j === n) {
+          steps.push({
+            type: 'BASE',
+            i,
+            j,
+            activeKey: key,
+            stack: [...stack],
+            memoSnapshot: snapshotMemo(),
+            totalCalls,
+            cacheMisses,
+            cacheHits,
+            lcsLen: 0,
+            desc: `Base Case pada (${i}, ${j}): Mencapai ujung sekuens, mengembalikan nilai 0 tanpa alokasi map.`,
+          });
+          stack.pop();
+          return 0;
+        }
+
+        // Cek Cache Hit pada Hash Map
+        if (memo.has(key)) {
+          cacheHits++;
+          const cachedVal = memo.get(key);
+          steps.push({
+            type: 'HIT',
+            i,
+            j,
+            activeKey: key,
+            stack: [...stack],
+            memoSnapshot: snapshotMemo(),
+            totalCalls,
+            cacheMisses,
+            cacheHits,
+            lcsLen: cachedVal,
+            desc: `CACHE HIT pada memo[[2]int{${i}, ${j}}]: Sub-masalah sudah ada di Hash Map! Langsung mengembalikan nilai ${cachedVal} dalam O(1).`,
+          });
+          stack.pop();
+          return cachedVal;
+        }
+
+        // Cache Miss -> Telusuri cabang rekursif
+        cacheMisses++;
+        steps.push({
+          type: 'MISS_ENTER',
+          i,
+          j,
+          activeKey: key,
+          stack: [...stack],
+          memoSnapshot: snapshotMemo(),
+          totalCalls,
+          cacheMisses,
+          cacheHits,
+          lcsLen: 0,
+          desc: `CACHE MISS pada (${i}, ${j}) [A[${i}]='${a[i]}' vs B[${j}]='${b[j]}']: Belum ada di Hash Map, menurunkan pemanggilan rekursif anak.`,
+        });
+
+        let res = 0;
+        if (a[i] === b[j]) {
+          res = 1 + lcsRec(i + 1, j + 1);
+        } else {
+          const skipA = lcsRec(i + 1, j);
+          const skipB = lcsRec(i, j + 1);
+          res = Math.max(skipA, skipB);
+        }
+
+        // Simpan ke Hash Map memo[[2]int]int
+        memo.set(key, res);
+        steps.push({
+          type: 'STORE',
+          i,
+          j,
+          activeKey: key,
+          stack: [...stack],
+          memoSnapshot: snapshotMemo(),
+          totalCalls,
+          cacheMisses,
+          cacheHits,
+          lcsLen: res,
+          desc: `SIMPAN MEMO: memo[[2]int{${i}, ${j}}] = ${res}. Entri baru ditambahkan ke Hash Map Go (${memo.size} total entri).`,
+        });
+
+        stack.pop();
+        return res;
+      }
+
+      const finalLcs = lcsRec(0, 0);
+      // Pastikan step terakhir menampilkan LCS akhir
+      if (steps.length > 0) {
+        steps[steps.length - 1].lcsLen = finalLcs;
+      }
+
+      return { steps, finalLcs };
+    }
+
+    /**
+     * Format angka BigInt menjadi string bit sepanjang B karakter (MSB kiri -> LSB kanan)
+     */
+    function toBits(val, B) {
+      return val.toString(2).padStart(B, '0');
+    }
+
+    /**
+     * Render seluruh antarmuka Tab 2: Rekursif DP & Hash Map Memoization
+     */
+    function renderRecursiveUI() {
+      const { steps } = state.recSim;
+      const step = steps[Math.min(state.currentStep, steps.length - 1)];
+      const a = state.seqA;
+      const b = state.seqB;
+      const m = a.length;
+      const n = b.length;
+
+      // Update Kartu Metrik
+      document.getElementById('recTotalCalls').textContent = step.totalCalls;
+      document.getElementById('recCacheMiss').textContent = step.cacheMisses;
+      document.getElementById('recCacheHit').textContent = step.cacheHits;
+      document.getElementById('recStackDepth').textContent = step.stack.length;
+
+      // Update Banner & Badge Event
+      document.getElementById('recStepDesc').textContent = step.desc;
+      const badgeEl = document.getElementById('recEventBadge');
+      const badgeLabels = {
+        INIT: 'INIT MAP',
+        BASE: `BASE (${step.i},${step.j}) → 0`,
+        HIT: `CACHE HIT (${step.i},${step.j})`,
+        MISS_ENTER: `CACHE MISS (${step.i},${step.j})`,
+        STORE: `SIMPAN (${step.i},${step.j})`,
+      };
+      badgeEl.textContent = badgeLabels[step.type] || `(${step.i}, ${step.j})`;
+
+      // Bangun lookup memo dari snapshot langkah saat ini
+      const memoLookup = new Map();
+      step.memoSnapshot.forEach((item) => memoLookup.set(item.key, item.val));
+
+      // Render Matriks DP (m+1) x (n+1)
+      let matHTML = `<table class="border-collapse font-mono text-xs"><thead><tr>
+        <th class="p-1.5 text-slate-400">i \\ j</th>`;
+      for (let j = 0; j <= n; j++) {
+        const chB = j < n ? b[j] : '∅';
+        matHTML += `<th class="p-1.5 text-center border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70">
+          <div class="text-[10px] text-slate-400">${j}</div>
+          <div class="font-bold text-cyan-600 dark:text-cyan-400">${chB}</div>
+        </th>`;
+      }
+      matHTML += `</tr></thead><tbody>`;
+
+      for (let i = 0; i <= m; i++) {
+        const chA = i < m ? a[i] : '∅';
+        matHTML += `<tr>
+          <th class="p-1.5 border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70">
+            <span class="text-[10px] text-slate-400 mr-1">${i}</span>
+            <span class="font-bold text-emerald-600 dark:text-emerald-400">${chA}</span>
+          </th>`;
+        for (let j = 0; j <= n; j++) {
+          const cellKey = `${i},${j}`;
+          const isCurrent = step.i === i && step.j === j;
+          const isMemoized = memoLookup.has(cellKey);
+          const isBase = i === m || j === n;
+
+          let cellClass = 'bg-white dark:bg-slate-950 text-slate-400';
+          let cellText = '·';
+
+          if (isBase) {
+            cellClass = 'bg-slate-100/70 dark:bg-slate-900 text-slate-400';
+            cellText = '0';
+          }
+          if (isMemoized) {
+            cellClass = 'bg-purple-500/15 text-purple-600 dark:text-purple-300 font-bold';
+            cellText = memoLookup.get(cellKey);
+          }
+          if (isCurrent) {
+            if (step.type === 'HIT') {
+              cellClass = 'bg-emerald-500 text-white font-bold ring-2 ring-emerald-300';
+            } else if (step.type === 'MISS_ENTER') {
+              cellClass = 'bg-rose-500 text-white font-bold ring-2 ring-rose-300';
+            } else {
+              cellClass = 'bg-amber-500 text-white font-bold ring-2 ring-amber-300';
+            }
+          }
+
+          matHTML += `<td class="w-9 h-9 text-center border border-slate-200 dark:border-slate-800 transition ${cellClass}">
+            ${cellText}
+          </td>`;
+        }
+        matHTML += `</tr>`;
+      }
+      matHTML += `</tbody></table>`;
+      document.getElementById('recMatrixContainer').innerHTML = matHTML;
+
+      // Render Call Stack Aktif
+      const stackContainer = document.getElementById('recCallStackList');
+      if (step.stack.length === 0) {
+        stackContainer.innerHTML = `<span class="text-slate-400">Call stack selesai / kosong</span>`;
+      } else {
+        stackContainer.innerHTML = step.stack
+          .map(
+            (frame, idx) =>
+              `<span class="px-2 py-1 rounded-md ${
+                idx === step.stack.length - 1
+                  ? 'bg-amber-500 text-white font-bold'
+                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+              }">${frame}</span>`
+          )
+          .join('<span class="text-slate-400 self-center">→</span>');
+      }
+
+      // Render Isi Hash Map Go
+      document.getElementById('recMapCountBadge').textContent = `${step.memoSnapshot.length} entri`;
+      const tbody = document.getElementById('recMemoTbody');
+      if (step.memoSnapshot.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" class="px-3 py-4 text-center text-slate-400">Belum ada entri di dalam map</td></tr>`;
+      } else {
+        tbody.innerHTML = [...step.memoSnapshot]
+          .reverse()
+          .map(
+            (entry) => `
+            <tr class="${entry.key === step.activeKey ? 'bg-purple-500/15 font-bold' : ''}">
+              <td class="px-3 py-1.5 text-purple-600 dark:text-purple-400">[${entry.i}, ${entry.j}]</td>
+              <td class="px-3 py-1.5 text-slate-500">'${a[entry.i] || '-'}' vs '${b[entry.j] || '-'}'</td>
+              <td class="px-3 py-1.5 font-bold">${entry.val}</td>
+            </tr>
+          `
+          )
+          .join('');
+      }
+    }
+
+    /**
+     * Memperbarui kontrol stepper dan metrik global berdasarkan tab aktif
+     */
+    function updateUI() {
+      const steps = state.activeTab === 'recursive' ? state.recSim.steps : state.iterSim.steps;
+      const maxIdx = Math.max(0, steps.length - 1);
+      if (state.currentStep > maxIdx) state.currentStep = maxIdx;
+
+      const currentObj = steps[state.currentStep];
+      const lcsVal = currentObj ? currentObj.lcsLen : 0;
+      const maxLen = Math.max(state.seqA.length, state.seqB.length, 1);
+      const mutationScore = 1.0 - lcsVal / maxLen;
+
+      elStepIndicator.textContent = `${state.currentStep} / ${maxIdx}`;
+      elMetricLcs.textContent = lcsVal;
+      elMetricMutation.textContent = mutationScore.toFixed(6);
+
+      if (state.activeTab === 'iterative') {
+        renderIterativeUI();
+      } else if (state.activeTab === 'recursive') {
+        renderRecursiveUI();
+      }
+    }
+
+    /**
+     * Menghitung ulang seluruh simulasi saat input sekuens atau ukuran word berubah
+     */
+    function recomputeAll() {
+      stopAutoPlay();
+      state.seqA = sanitizeSeq(elSeqA.value);
+      state.seqB = sanitizeSeq(elSeqB.value);
+      elSeqA.value = state.seqA;
+      elSeqB.value = state.seqB;
+      state.wordSize = parseInt(elWordSize.value, 10) || 8;
+
+      state.iterSim = buildIterativeSimulation(state.seqA, state.seqB, state.wordSize);
+      state.recSim = buildRecursiveSimulation(state.seqA, state.seqB);
+      state.currentStep = 0;
+      updateUI();
+    }
+
+    /**
+     * Kontrol Auto Play / Pause
+     */
+    function startAutoPlay() {
+      if (state.isPlaying) return;
+      const steps = state.activeTab === 'recursive' ? state.recSim.steps : state.iterSim.steps;
+      if (state.currentStep >= steps.length - 1) {
+        state.currentStep = 0;
+      }
+      state.isPlaying = true;
+      elBtnPlay.textContent = '⏸ Pause';
+      elBtnPlay.classList.replace('bg-emerald-600', 'bg-amber-600');
+
+      state.timerId = setInterval(() => {
+        const activeSteps = state.activeTab === 'recursive' ? state.recSim.steps : state.iterSim.steps;
+        if (state.currentStep < activeSteps.length - 1) {
+          state.currentStep++;
+          updateUI();
+        } else {
+          stopAutoPlay();
+        }
+      }, state.speedMs);
+    }
+
+    function stopAutoPlay() {
+      state.isPlaying = false;
+      if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+      }
+      elBtnPlay.textContent = '▶ Play Otomatis';
+      elBtnPlay.classList.replace('bg-amber-600', 'bg-emerald-600');
+    }
+
+    /**
+     * Render Visualisasi SVG Topologi Proses A (1 -> n) dan Proses B (n -> n)
+     */
+    function updateBatchSimulation(n) {
+      document.getElementById('batchNValue').textContent = `n = ${n}`;
+      const pairsA = n - 1;
+      const pairsB = (n * (n - 1)) / 2;
+
+      document.getElementById('batchPairsA').textContent = pairsA.toLocaleString('id-ID');
+      document.getElementById('batchPairsB').textContent = pairsB.toLocaleString('id-ID');
+
+      // Estimasi waktu berdasarkan rata-rata per pasangan dari data empiris laporan
+      // Rekursif ~2.8 ms/pasang, Iteratif ~0.0067 ms/pasang
+      const formatDur = (ms) => {
+        if (ms < 1) return `${ms.toFixed(2)} ms`;
+        if (ms < 1000) return `${ms.toFixed(1)} ms`;
+        return `${(ms / 1000).toFixed(2)} s`;
+      };
+
+      document.getElementById('batchTimeRecA').textContent = formatDur(pairsA * 2.8);
+      document.getElementById('batchTimeIterA').textContent = formatDur(pairsA * 0.0067);
+      document.getElementById('batchTimeRecB').textContent = formatDur(pairsB * 135); // skala sekuens panjang empiris
+      document.getElementById('batchTimeIterB').textContent = formatDur(pairsB * 0.022);
+
+      // Gambar Graf Topologi Melingkar untuk Proses A dan Proses B
+      const cx = 180;
+      const cy = 105;
+      const r = 80;
+      const coords = [];
+      for (let i = 0; i < n; i++) {
+        const angle = (2 * Math.PI * i) / n - Math.PI / 2;
+        coords.push({
+          x: cx + r * Math.cos(angle),
+          y: cy + r * Math.sin(angle),
+        });
+      }
+
+      // SVG Proses A (Node 0 ke 1..n-1)
+      let linesA = '';
+      for (let i = 1; i < n; i++) {
+        linesA += `<line x1="${coords[0].x}" y1="${coords[0].y}" x2="${coords[i].x}" y2="${coords[i].y}" stroke="#06b6d4" stroke-width="1.6" stroke-opacity="0.7" />`;
+      }
+      let nodesA = coords
+        .map(
+          (pt, idx) => `
+          <circle cx="${pt.x}" cy="${pt.y}" r="${idx === 0 ? 8 : 5.5}" fill="${idx === 0 ? '#10b981' : '#0891b2'}" />
+          <text x="${pt.x}" y="${pt.y + 3}" text-anchor="middle" fill="#ffffff" font-size="7" font-family="monospace" font-weight="bold">${idx}</text>
+        `
+        )
+        .join('');
+      document.getElementById('svgGraphA').innerHTML = linesA + nodesA;
+
+      // SVG Proses B (Semua pasangan i < j)
+      let linesB = '';
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          linesB += `<line x1="${coords[i].x}" y1="${coords[i].y}" x2="${coords[j].x}" y2="${coords[j].y}" stroke="#a855f7" stroke-width="1" stroke-opacity="0.38" />`;
+        }
+      }
+      let nodesB = coords
+        .map(
+          (pt, idx) => `
+          <circle cx="${pt.x}" cy="${pt.y}" r="5.5" fill="#9333ea" />
+          <text x="${pt.x}" y="${pt.y + 2.5}" text-anchor="middle" fill="#ffffff" font-size="7" font-family="monospace" font-weight="bold">${idx}</text>
+        `
+        )
+        .join('');
+      document.getElementById('svgGraphB').innerHTML = linesB + nodesB;
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    elSeqA.addEventListener('input', recomputeAll);
+    elSeqB.addEventListener('input', recomputeAll);
+    elWordSize.addEventListener('change', recomputeAll);
+
+    // Preset sekuens
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const type = btn.dataset.preset;
+        if (type === 'short') {
+          elSeqA.value = 'ATCGATCG';
+          elSeqB.value = 'ACGTAG';
+          elWordSize.value = '8';
+        } else if (type === 'multiblock') {
+          elSeqA.value = 'ATCGATCGATCGATCG';
+          elSeqB.value = 'ACGTATCGTAAGCT';
+          elWordSize.value = '8';
+        } else if (type === 'random') {
+          const bases = ['A', 'T', 'C', 'G'];
+          const gen = (len) => Array.from({ length: len }, () => bases[Math.floor(Math.random() * 4)]).join('');
+          elSeqA.value = gen(12);
+          elSeqB.value = gen(10);
+        }
+        recomputeAll();
+      });
+    });
+
+    // Tombol Stepper
+    document.getElementById('btnReset').addEventListener('click', () => {
+      stopAutoPlay();
+      state.currentStep = 0;
+      updateUI();
+    });
+
+    document.getElementById('btnPrev').addEventListener('click', () => {
+      stopAutoPlay();
+      if (state.currentStep > 0) {
+        state.currentStep--;
+        updateUI();
+      }
+    });
+
+    document.getElementById('btnNext').addEventListener('click', () => {
+      stopAutoPlay();
+      const steps = state.activeTab === 'recursive' ? state.recSim.steps : state.iterSim.steps;
+      if (state.currentStep < steps.length - 1) {
+        state.currentStep++;
+        updateUI();
+      }
+    });
+
+    elBtnPlay.addEventListener('click', () => {
+      if (state.isPlaying) {
+        stopAutoPlay();
+      } else {
+        startAutoPlay();
+      }
+    });
+
+    elSpeedRange.addEventListener('input', (e) => {
+      // Invert slider agar kanan = lebih cepat
+      state.speedMs = 1650 - parseInt(e.target.value, 10);
+      if (state.isPlaying) {
+        stopAutoPlay();
+        startAutoPlay();
+      }
+    });
+
+    // Navigasi Tab (dapat dipanggil dari tombol tab maupun link panduan)
+    function switchToTab(target) {
+      stopAutoPlay();
+      state.activeTab = target;
+      state.currentStep = 0;
+
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        const isTarget = b.dataset.tab === target;
+        if (isTarget) {
+          b.classList.add('active', 'bg-white', 'dark:bg-slate-800', 'text-emerald-600', 'dark:text-emerald-400', 'shadow-sm');
+          b.classList.remove('text-slate-600', 'dark:text-slate-400');
+        } else {
+          b.classList.remove('active', 'bg-white', 'dark:bg-slate-800', 'text-emerald-600', 'dark:text-emerald-400', 'shadow-sm');
+          b.classList.add('text-slate-600', 'dark:text-slate-400');
+        }
+      });
+
+      document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.add('hidden'));
+      document.getElementById(`tab-${target}`).classList.remove('hidden');
+
+      updateUI();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        switchToTab(tabBtn.dataset.tab);
+      });
+    });
+
+    // Slider Simulasi Batch
+    document.getElementById('batchNSlider').addEventListener('input', (e) => {
+      updateBatchSimulation(parseInt(e.target.value, 10));
+    });
+
+    // Toggle Mode Fokus vs Detail Register pada Tab 1 (Bit-Parallel)
+    const btnViewFocus = document.getElementById('btnViewFocus');
+    const btnViewDetail = document.getElementById('btnViewDetail');
+
+    function setIterViewMode(mode) {
+      state.iterViewMode = mode;
+      if (mode === 'focus') {
+        btnViewFocus.className = 'px-3 py-1.5 rounded-lg font-semibold bg-emerald-600 text-white shadow-sm transition';
+        btnViewDetail.className = 'px-3 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+      } else {
+        btnViewDetail.className = 'px-3 py-1.5 rounded-lg font-semibold bg-cyan-600 text-white shadow-sm transition';
+        btnViewFocus.className = 'px-3 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+      }
+      renderIterativeUI();
+    }
+
+    btnViewFocus.addEventListener('click', () => setIterViewMode('focus'));
+    btnViewDetail.addEventListener('click', () => setIterViewMode('detail'));
+
+    // Toggle Dark / Light Mode
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const htmlEl = document.documentElement;
+      const isDark = htmlEl.classList.toggle('dark');
+      document.getElementById('themeIcon').textContent = isDark ? '☀️' : '🌙';
+      document.getElementById('themeLabel').textContent = isDark ? 'Mode Terang' : 'Mode Gelap';
+    });
+
+    // Inisialisasi awal saat halaman dimuat
+    window.addEventListener('DOMContentLoaded', () => {
+      recomputeAll();
+      updateBatchSimulation(10);
+    });
+  </script>
+</body>
+</html>
